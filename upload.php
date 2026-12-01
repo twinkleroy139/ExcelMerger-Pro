@@ -25,6 +25,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['zip_file'])) {
     $dedupKeys = $_POST['dedup_keys'] ?? '';
     $keepOption = $_POST['keep_option'] ?? 'first';
 
+    $stripStyles = isset($_POST['strip_styles']) ? '1' : '0';
+
+    // Pass as 7th argument to merger.py
+    $command = escapeshellcmd("python \"$pythonScript\" \"$zipPath\" \"$outputPath\" \"$exportFormat\" \"$dedupMode\" $escapedDedupKeys \"$keepOption\" \"$stripStyles\"");
+
     if (move_uploaded_file($_FILES['zip_file']['tmp_name'], $zipPath)) {
         $pythonScript = __DIR__ . '/python_scripts/merger.py';
         

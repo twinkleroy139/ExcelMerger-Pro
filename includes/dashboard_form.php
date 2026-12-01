@@ -47,6 +47,14 @@
             <h3 class="font-bold text-cyan-400 uppercase tracking-widest border-b border-cyan-500/20 pb-2">2. Pipeline Configuration & Module Controls</h3>
             
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+                <div>
+                    <label class="flex items-center space-x-2 text-gray-300">
+                        <input type="checkbox" name="strip_styles" value="1" checked class="rounded bg-gray-800 border-cyan-500/30 text-cyan-500">
+                        <span>Sanitize Sheets: Remove Cell Colors, Borders & Freeze Panes (Memory Saver)</span>
+                    </label>
+                </div>
+
                 <div>
                     <label class="block text-gray-400 mb-1">Sheet Selector</label>
                     <select name="sheet_mode" class="w-full bg-gray-800 border border-cyan-500/30 rounded p-2 text-cyan-300 focus:outline-none focus:border-cyan-400">

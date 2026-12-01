@@ -9,10 +9,20 @@ from deduplicator import apply_deduplication
 from sheet_selector import load_excel_sheets
 from exporter import export_master_dataframe
 from previewer import translate_error_message
+from excel_sanitizer import sanitize_excel_file
 
 def merge_excel_zip(zip_path, output_path):
     extract_dir = os.path.join(os.path.dirname(output_path), 'extracted_files')
     os.makedirs(extract_dir, exist_ok=True)
+
+    strip_styles = sys.argv[7] if len(sys.argv) > 7 else '0'
+
+    for file in all_files:
+        try:
+            if strip_styles == '1' and file.lower().endswith(('.xlsx', '.xls')):
+                sanitize_excel_file(file)
+
+
 
     try:
         # 1. Extract ZIP archive

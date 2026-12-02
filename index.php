@@ -90,51 +90,45 @@ if ($isLoggedIn) {
         }
 
         function showTerminalLoader() {
-            document.getElementById('submitBtn').disabled = true;
-            document.getElementById('submitBtn').innerText = 'Processing Pipeline...';
-            document.getElementById('terminalLoader').classList.remove('hidden');
+    const submitBtn = document.getElementById('submitBtn');
+    const loader = document.getElementById('terminalLoader');
+    const logOut = document.getElementById('terminalLogOutput');
+    const adviceBox = document.getElementById('terminalStallAdvice');
+    const badge = document.getElementById('terminalStateBadge');
 
-            let progress = 0;
-            let chunkCurrent = 100;
-            const chunkTotal = 4172;
-            
-            const statuses = [
-                "Status: Unzipping archive payloads...",
-                "Status: Scanning headers across files...",
-                "Status: Re-sequencing file blocks...",
-                "Status: Aligning master columns...",
-                "Status: Compiling final dataset..."
-            ];
+    const fileInput = document.getElementById('zipFileInput');
+    const fileName = (fileInput && fileInput.files && fileInput.files[0])
+        ? `${fileInput.files[0].name} (${(fileInput.files[0].size / (1024 * 1024)).toFixed(2)} MB)`
+        : 'Archive';
 
-            const bar = document.getElementById('progressBar');
-            const statusEl = document.getElementById('statusText');
-            const speedEl = document.getElementById('speedText');
-            const chunkEl = document.getElementById('chunkText');
-            const etaEl = document.getElementById('etaTimer');
+    submitBtn.disabled = true;
+    submitBtn.innerText = 'Processing Pipeline...';
+    loader.classList.remove('hidden');
+    adviceBox.classList.add('hidden');
+    badge.innerText = 'UPLOADING & MERGING';
 
-            let timer = setInterval(() => {
-                if (progress < 92) {
-                    progress += Math.random() * 3;
-                    if (progress > 92) progress = 92;
+    const startTime = Date.now();
+    logOut.textContent =
+        `> Payload: ${fileName}\n` +
+        `> Action: Uploading archive and invoking merger.py...\n` +
+        `> Waiting for real backend output (no simulated progress).`;
 
-                    bar.style.width = progress + '%';
-                    
-                    let speed = (Math.random() * (6.5 - 3.2) + 3.2).toFixed(2);
-                    speedEl.innerText = `Speed: ${speed} MB/s`;
+    setInterval(() => {
+        const elapsed = Math.floor((Date.now() - startTime) / 1000);
+        logOut.textContent =
+            `> Payload: ${fileName}\n` +
+            `> Elapsed time: ${elapsed}s\n` +
+            `> Status: Waiting on server response from upload.php / merger.py...`;
 
-                    chunkCurrent += Math.floor(Math.random() * 80 + 20);
-                    if (chunkCurrent > chunkTotal) chunkCurrent = chunkTotal;
-                    chunkEl.innerText = `Chunk: [${chunkCurrent}] / [${chunkTotal}]`;
-
-                    let statusIndex = Math.floor((progress / 92) * statuses.length);
-                    if (statusIndex >= statuses.length) statusIndex = statuses.length - 1;
-                    statusEl.innerText = statuses[statusIndex];
-
-                    let eta = ((92 - progress) * 0.15).toFixed(1);
-                    etaEl.innerText = eta + 's';
-                }
-            }, 400);
+        if (elapsed >= 25) {
+            badge.innerText = 'LONG RUNNING / CHECK LOGS';
+            adviceBox.classList.remove('hidden');
         }
+    }, 1000);
+}
+
+
+
     </script>
 </body>
 </html>

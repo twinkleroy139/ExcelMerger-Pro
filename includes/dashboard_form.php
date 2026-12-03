@@ -33,7 +33,7 @@ $currentJobId = 'job_' . time() . '_' . bin2hex(random_bytes(3));
         </div>
     <?php endif; ?>
 
-    <form id="mergeForm" action="upload.php" method="POST" enctype="multipart/form-data" class="space-y-6" onsubmit="showTerminalLoader()">
+    <form id="mergeForm" action="upload.php" method="POST" enctype="multipart/form-data" class="space-y-6" onsubmit="return showTerminalLoader(event)">
         <input type="hidden" id="jobIdInput" name="job_id" value="<?= htmlspecialchars($currentJobId) ?>">
 
         <!-- 1. Payload Upload Zone -->
@@ -136,16 +136,16 @@ $currentJobId = 'job_' . time() . '_' . bin2hex(random_bytes(3));
         </button>
     </form>
 
-    <!-- Live Terminal Diagnostic Console (No Fake Progress Bar) -->
+    <!-- Live Terminal Diagnostic Console -->
     <div id="terminalLoader" class="hidden mt-8 bg-gray-950 border border-cyan-500/50 rounded-lg p-6 text-xs font-mono space-y-3">
         <div class="flex flex-wrap justify-between items-center gap-2 border-b border-cyan-500/30 pb-2">
             <span class="text-cyan-400 font-bold uppercase tracking-widest">[ Live Pipeline Diagnostic Console ]</span>
             <div class="flex items-center gap-2">
                 <span id="terminalStateBadge" class="text-yellow-300 animate-pulse mr-1">RUNNING</span>
-                <button type="button" id="stopProcessBtn" onclick="stopBackgroundProcess()" class="bg-red-700 hover:bg-red-600 text-white font-bold px-3 py-1 rounded text-xs uppercase transition">
+                <button type="button" id="stopProcessBtn" onclick="stopBackgroundProcess()" class="bg-red-700 hover:bg-red-600 text-white font-bold px-3 py-1 rounded text-xs uppercase transition cursor-pointer">
                     Stop Background Process
                 </button>
-                <button type="button" id="refreshTerminalBtn" onclick="refreshTerminalView()" class="bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-cyan-500/40 font-bold px-3 py-1 rounded text-xs uppercase transition">
+                <button type="button" id="refreshTerminalBtn" onclick="refreshTerminalView()" class="bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-cyan-500/40 font-bold px-3 py-1 rounded text-xs uppercase transition cursor-pointer">
                     Refresh
                 </button>
             </div>

@@ -43,7 +43,7 @@ if ($isLoggedIn) {
     </div>
 
     <script>
-        let terminalInterval = null;
+        let terminalPollTimer = null;
 
         document.getElementById('zipFileInput').addEventListener('change', function(e) {
             const file = e.target.files[0];
@@ -92,61 +92,112 @@ if ($isLoggedIn) {
             document.getElementById('previewModal').classList.add('hidden');
         }
 
-        function showTerminalLoader() {
+        function showTerminalLoader(e) {
+            if (e) e.preventDefault();
+
+            const form = document.getElementById('mergeForm');
             const submitBtn = document.getElementById('submitBtn');
             const loader = document.getElementById('terminalLoader');
             const logOut = document.getElementById('terminalLogOutput');
             const adviceBox = document.getElementById('terminalStallAdvice');
             const badge = document.getElementById('terminalStateBadge');
             const jobId = document.getElementById('jobIdInput')?.value || '';
-
             const fileInput = document.getElementById('zipFileInput');
-            const fileName = (fileInput && fileInput.files && fileInput.files[0])
-                ? `${fileInput.files[0].name} (${(fileInput.files[0].size / (1024 * 1024)).toFixed(2)} MB)`
-                : 'Archive';
+            const fileObj = fileInput?.files?.[0];
 
+            if (!fileObj) return false;
+
+            const fileLabel = `${fileObj.name} (${(fileObj.size / (1024 * 1024)).toFixed(2)} MB)`;
             submitBtn.disabled = true;
             submitBtn.innerText = 'Processing Pipeline...';
             loader.classList.remove('hidden');
             adviceBox.classList.add('hidden');
-            badge.innerText = 'UPLOADING & MERGING';
+            badge.innerText = 'UPLOADING';
 
-            const startTime = Date.now();
             logOut.textContent =
                 `> Job ID: ${jobId}\n` +
-                `> Payload: ${fileName}\n` +
-                `> Action: Uploading archive and invoking merger.py...\n` +
-                `> Waiting for real backend output (no simulated progress).`;
+                `> Payload: ${fileLabel}\n` +
+                `> Uploading archive to server...`;
 
-            if (terminalInterval) clearInterval(terminalInterval);
-            terminalInterval = setInterval(() => {
-                const elapsed = Math.floor((Date.now() - startTime) / 1000);
-                logOut.textContent =
-                    `> Job ID: ${jobId}\n` +
-                    `> Payload: ${fileName}\n` +
-                    `> Elapsed time: ${elapsed}s\n` +
-                    `> Status: Waiting on server response from upload.php / merger.py...`;
+            const formData = new FormData(form);
+            const startedAt = Date.now();
 
-                if (elapsed >= 25) {
-                    badge.innerText = 'LONG RUNNING / CHECK LOGS';
-                    adviceBox.classList.remove('hidden');
+            fetch('upload.php', {
+                method: 'POST',
+                body: formData
+            })
+            .then(res => res.json())
+            .then(startData => {
+                if (startData.status !== 'queued') {
+                    badge.innerText = 'ERROR';
+                    logOut.textContent += `\n> Failed: ${startData.message || 'Could not start job.'}`;
+                    submitBtn.disabled = false;
+                    submitBtn.innerText = 'Initialize Enterprise Data Merge // Run Job';
+                    return;
                 }
-            }, 1000);
+
+                badge.innerText = 'RUNNING IN BG';
+                logOut.textContent += `\n> Background job active [${jobId}].`;
+
+                if (terminalPollTimer) clearInterval(terminalPollTimer);
+                terminalPollTimer = setInterval(() => {
+                    const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+                    if (elapsed >= 25) {
+                        badge.innerText = 'LONG RUNNING';
+                        adviceBox.classList.remove('hidden');
+                    }
+
+                    fetch(`upload.php?poll_job=${encodeURIComponent(jobId)}`)
+                        .then(r => r.json())
+                        .then(st => {
+                            if (st.status === 'success' && st.redirect_url) {
+                                clearInterval(terminalPollTimer);
+                                window.location.href = st.redirect_url;
+                            } else if (st.status === 'stopped') {
+                                clearInterval(terminalPollTimer);
+                                badge.innerText = 'STOPPED';
+                                submitBtn.disabled = false;
+                                submitBtn.innerText = 'Initialize Enterprise Data Merge // Run Job';
+                                logOut.textContent = `> Job [${jobId}] stopped cleanly (${elapsed}s).`;
+                            } else if (st.status === 'error') {
+                                clearInterval(terminalPollTimer);
+                                badge.innerText = 'ERROR';
+                                submitBtn.disabled = false;
+                                submitBtn.innerText = 'Initialize Enterprise Data Merge // Run Job';
+                                logOut.textContent = `> Error [${jobId}]: ${st.message || 'Merge failed.'}`;
+                            } else {
+                                logOut.textContent =
+                                    `> Job ID: ${jobId}\n` +
+                                    `> Payload: ${fileLabel}\n` +
+                                    `> Elapsed time: ${elapsed}s\n` +
+                                    `> Status: ${st.message || 'Processing in background...'}`;
+                            }
+                        })
+                        .catch(() => {});
+                }, 1500);
+            })
+            .catch(() => {
+                badge.innerText = 'CONNECTION ERROR';
+                submitBtn.disabled = false;
+                submitBtn.innerText = 'Initialize Enterprise Data Merge // Run Job';
+                logOut.textContent += `\n> Network error while uploading archive.`;
+            });
+
+            return false;
         }
 
         function stopBackgroundProcess() {
             const jobId = document.getElementById('jobIdInput')?.value || '';
             const logOut = document.getElementById('terminalLogOutput');
             const badge = document.getElementById('terminalStateBadge');
-            const stopBtn = document.getElementById('stopProcessBtn');
             const submitBtn = document.getElementById('submitBtn');
 
-            if (terminalInterval) {
-                clearInterval(terminalInterval);
-                terminalInterval = null;
+            if (terminalPollTimer) {
+                clearInterval(terminalPollTimer);
+                terminalPollTimer = null;
             }
 
-            if (badge) badge.innerText = 'STOPPED (SIGNAL SENT)';
+            if (badge) badge.innerText = 'STOPPED';
             if (submitBtn) {
                 submitBtn.disabled = false;
                 submitBtn.innerText = 'Initialize Enterprise Data Merge // Run Job';
@@ -167,43 +218,34 @@ if ($isLoggedIn) {
             .then(res => res.json())
             .then(data => {
                 if (logOut) {
-                    logOut.textContent += `\n> ${data.message || 'Stop signal sent.'} (Temp dirs cleaned: ${data.temp_dirs_cleaned ?? 0})`;
+                    logOut.textContent += `\n> Killed PID: ${data.pid ?? 'none'} | Temp dirs cleaned: ${data.temp_dirs_cleaned ?? 0}`;
                 }
             })
-            .catch(() => {
-                if (logOut) {
-                    logOut.textContent += `\n> Stop request sent.`;
-                }
-            })
-            .finally(() => {
-                if (stopBtn) stopBtn.disabled = false;
-            });
+            .catch(() => {});
         }
 
         function refreshTerminalView() {
             const jobId = document.getElementById('jobIdInput')?.value || '';
-            if (terminalInterval) {
-                clearInterval(terminalInterval);
-                terminalInterval = null;
+            if (terminalPollTimer) {
+                clearInterval(terminalPollTimer);
+                terminalPollTimer = null;
             }
-            if (jobId) {
-                const params = new URLSearchParams();
-                params.append('job_id', jobId);
-                fetch('stop_process.php', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: params.toString(),
-                    keepalive: true
-                }).finally(() => {
-                    window.location.replace('index.php');
-                });
+            if (!jobId) {
+                window.location.replace('index.php');
                 return;
             }
-            window.location.replace('index.php');
-        }
-
-        function refreshTerminalView() {
-            window.location.href = 'index.php';
+            const params = new URLSearchParams();
+            params.append('job_id', jobId);
+            fetch('stop_process.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: params.toString(),
+                keepalive: true
+            })
+            .catch(() => {})
+            .finally(() => {
+                window.location.replace('index.php');
+            });
         }
     </script>
 </body>

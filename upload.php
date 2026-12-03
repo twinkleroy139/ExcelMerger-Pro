@@ -14,7 +14,10 @@ function renderMergeError($message, $details = [], $rawOutput = '') {
     echo "<script src='https://cdn.tailwindcss.com'></script></head>";
     echo "<body class='bg-gray-950 text-gray-100 font-mono p-6'>";
     echo "<div class='max-w-4xl mx-auto bg-gray-900 border border-red-500/50 rounded-lg p-6 space-y-4'>";
+    echo "<div class='flex justify-between items-center'>";
     echo "<div class='text-red-400 font-bold text-sm'>&gt;&gt; PIPELINE DIAGNOSTIC TERMINAL [FAILED]</div>";
+    echo "<a href='index.php' class='bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-cyan-500/40 font-bold px-3 py-1 rounded text-xs'>Refresh</a>";
+    echo "</div>";
     echo "<div class='bg-black/70 border border-red-500/30 p-4 rounded text-xs space-y-2'>";
     echo "<div><span class='text-red-400 font-bold'>WHY IT FAILED:</span> <span class='text-gray-200'>{$safeMsg}</span></div>";
 
@@ -66,6 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!is_dir($uploadDir)) mkdir($uploadDir, 0755, true);
     if (!is_dir($outputDir)) mkdir($outputDir, 0755, true);
 
+    $jobId = preg_replace('/[^a-zA-Z0-9_-]/', '', $_POST['job_id'] ?? ('job_' . time()));
     $fileName = time() . '_' . basename($_FILES['zip_file']['name']);
     $zipPath = $uploadDir . $fileName;
     $outputFileName = 'Master_Output_' . time();
@@ -95,18 +99,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $escapedKeepOption = escapeshellarg($keepOption);
     $escapedStripStyles = escapeshellarg($stripStyles);
     $escapedSheetMode = escapeshellarg($sheetMode);
+    $escapedJobId = escapeshellarg($jobId);
 
     $command = "python3 " . escapeshellarg($pythonScript) .
                " {$escapedZipPath} {$escapedOutputPath} {$escapedExportFormat}" .
                " {$escapedDedupMode} {$escapedDedupKeys} {$escapedKeepOption}" .
-               " {$escapedStripStyles} {$escapedSheetMode} 2>&1";
+               " {$escapedStripStyles} {$escapedSheetMode} {$escapedJobId} 2>&1";
 
     $output = shell_exec($command);
     if ($output === null) {
         $commandWin = "python " . escapeshellarg($pythonScript) .
                       " {$escapedZipPath} {$escapedOutputPath} {$escapedExportFormat}" .
                       " {$escapedDedupMode} {$escapedDedupKeys} {$escapedKeepOption}" .
-                      " {$escapedStripStyles} {$escapedSheetMode} 2>&1";
+                      " {$escapedStripStyles} {$escapedSheetMode} {$escapedJobId} 2>&1";
         $output = shell_exec($commandWin);
     }
 

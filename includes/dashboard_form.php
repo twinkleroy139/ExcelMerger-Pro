@@ -1,5 +1,6 @@
 <?php
 // includes/dashboard_form.php
+$currentJobId = 'job_' . time() . '_' . bin2hex(random_bytes(3));
 ?>
 <div class="bg-gray-800/80 border border-cyan-500/30 p-8 rounded-xl shadow-2xl backdrop-blur">
     <h2 class="text-xl font-bold mb-2 text-cyan-400 uppercase tracking-wide">Enterprise Batch Processing Terminal</h2>
@@ -33,7 +34,8 @@
     <?php endif; ?>
 
     <form id="mergeForm" action="upload.php" method="POST" enctype="multipart/form-data" class="space-y-6" onsubmit="showTerminalLoader()">
-        
+        <input type="hidden" id="jobIdInput" name="job_id" value="<?= htmlspecialchars($currentJobId) ?>">
+
         <!-- 1. Payload Upload Zone -->
         <div class="space-y-2">
             <label class="block text-xs text-cyan-300 font-bold uppercase tracking-wider">1. Payload Archive (.zip)</label>
@@ -136,10 +138,19 @@
 
     <!-- Live Terminal Diagnostic Console (No Fake Progress Bar) -->
     <div id="terminalLoader" class="hidden mt-8 bg-gray-950 border border-cyan-500/50 rounded-lg p-6 text-xs font-mono space-y-3">
-        <div class="flex justify-between items-center border-b border-cyan-500/30 pb-2">
+        <div class="flex flex-wrap justify-between items-center gap-2 border-b border-cyan-500/30 pb-2">
             <span class="text-cyan-400 font-bold uppercase tracking-widest">[ Live Pipeline Diagnostic Console ]</span>
-            <span id="terminalStateBadge" class="text-yellow-300 animate-pulse">RUNNING</span>
+            <div class="flex items-center gap-2">
+                <span id="terminalStateBadge" class="text-yellow-300 animate-pulse mr-1">RUNNING</span>
+                <button type="button" id="stopProcessBtn" onclick="stopBackgroundProcess()" class="bg-red-700 hover:bg-red-600 text-white font-bold px-3 py-1 rounded text-xs uppercase transition">
+                    Stop Background Process
+                </button>
+                <button type="button" id="refreshTerminalBtn" onclick="refreshTerminalView()" class="bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-cyan-500/40 font-bold px-3 py-1 rounded text-xs uppercase transition">
+                    Refresh
+                </button>
+            </div>
         </div>
+        <div class="text-cyan-300 text-[11px]">Job ID: <span id="activeJobIdText"><?= htmlspecialchars($currentJobId) ?></span></div>
         <pre id="terminalLogOutput" class="text-gray-300 whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto">&gt; Waiting for server response...</pre>
         <div id="terminalStallAdvice" class="hidden bg-red-950/50 border border-red-500/40 p-3 rounded text-red-200 space-y-1">
             <div class="font-bold text-red-400">STALL / TIMEOUT DIAGNOSTIC:</div>

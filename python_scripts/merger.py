@@ -27,8 +27,9 @@ def build_fix_suggestion(reason_text):
 
 
 def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-row',
-                    dedup_keys_raw='', keep_option='first', strip_styles='0', sheet_mode='first'):
-    extract_dir = os.path.join(os.path.dirname(output_path), 'extracted_files')
+                    dedup_keys_raw='', keep_option='first', strip_styles='0',
+                    sheet_mode='first', job_id='default'):
+    extract_dir = os.path.join(os.path.dirname(output_path), f'extracted_files_{job_id}')
     os.makedirs(extract_dir, exist_ok=True)
     diagnostics = []
 
@@ -199,5 +200,6 @@ if __name__ == '__main__':
         dedup_keys_raw=sys.argv[5] if len(sys.argv) > 5 else '',
         keep_option=sys.argv[6] if len(sys.argv) > 6 else 'first',
         strip_styles=sys.argv[7] if len(sys.argv) > 7 else '0',
-        sheet_mode=sys.argv[8] if len(sys.argv) > 8 else 'first'
+        sheet_mode=sys.argv[8] if len(sys.argv) > 8 else 'first',
+        job_id=sys.argv[9] if len(sys.argv) > 9 else 'default'
     )

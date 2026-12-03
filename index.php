@@ -3,14 +3,15 @@
 require_once __DIR__ . '/includes/auth.php';
 
 $isLoggedIn = isLoggedIn();
-$username = getCurrentUsername();$userId = getCurrentUserId();
+$username = getCurrentUsername();
+$userId = getCurrentUserId();
 
 $userHistory = [];
 if ($isLoggedIn) {
     global $pdo;
-    $stmt =$pdo->prepare("SELECT * FROM history WHERE user_id = ? ORDER BY created_at DESC LIMIT 10");
+    $stmt = $pdo->prepare("SELECT * FROM history WHERE user_id = ? ORDER BY created_at DESC LIMIT 10");
     $stmt->execute([$userId]);
-    $userHistory =$stmt->fetchAll(PDO::FETCH_ASSOC);
+    $userHistory = $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 ?>
 <!DOCTYPE html>
@@ -42,6 +43,8 @@ if ($isLoggedIn) {
     </div>
 
     <script>
+        let terminalInterval = null;
+
         document.getElementById('zipFileInput').addEventListener('change', function(e) {
             const file = e.target.files[0];
             if (!file) return;
@@ -90,45 +93,92 @@ if ($isLoggedIn) {
         }
 
         function showTerminalLoader() {
-    const submitBtn = document.getElementById('submitBtn');
-    const loader = document.getElementById('terminalLoader');
-    const logOut = document.getElementById('terminalLogOutput');
-    const adviceBox = document.getElementById('terminalStallAdvice');
-    const badge = document.getElementById('terminalStateBadge');
+            const submitBtn = document.getElementById('submitBtn');
+            const loader = document.getElementById('terminalLoader');
+            const logOut = document.getElementById('terminalLogOutput');
+            const adviceBox = document.getElementById('terminalStallAdvice');
+            const badge = document.getElementById('terminalStateBadge');
+            const jobId = document.getElementById('jobIdInput')?.value || '';
 
-    const fileInput = document.getElementById('zipFileInput');
-    const fileName = (fileInput && fileInput.files && fileInput.files[0])
-        ? `${fileInput.files[0].name} (${(fileInput.files[0].size / (1024 * 1024)).toFixed(2)} MB)`
-        : 'Archive';
+            const fileInput = document.getElementById('zipFileInput');
+            const fileName = (fileInput && fileInput.files && fileInput.files[0])
+                ? `${fileInput.files[0].name} (${(fileInput.files[0].size / (1024 * 1024)).toFixed(2)} MB)`
+                : 'Archive';
 
-    submitBtn.disabled = true;
-    submitBtn.innerText = 'Processing Pipeline...';
-    loader.classList.remove('hidden');
-    adviceBox.classList.add('hidden');
-    badge.innerText = 'UPLOADING & MERGING';
+            submitBtn.disabled = true;
+            submitBtn.innerText = 'Processing Pipeline...';
+            loader.classList.remove('hidden');
+            adviceBox.classList.add('hidden');
+            badge.innerText = 'UPLOADING & MERGING';
 
-    const startTime = Date.now();
-    logOut.textContent =
-        `> Payload: ${fileName}\n` +
-        `> Action: Uploading archive and invoking merger.py...\n` +
-        `> Waiting for real backend output (no simulated progress).`;
+            const startTime = Date.now();
+            logOut.textContent =
+                `> Job ID: ${jobId}\n` +
+                `> Payload: ${fileName}\n` +
+                `> Action: Uploading archive and invoking merger.py...\n` +
+                `> Waiting for real backend output (no simulated progress).`;
 
-    setInterval(() => {
-        const elapsed = Math.floor((Date.now() - startTime) / 1000);
-        logOut.textContent =
-            `> Payload: ${fileName}\n` +
-            `> Elapsed time: ${elapsed}s\n` +
-            `> Status: Waiting on server response from upload.php / merger.py...`;
+            if (terminalInterval) clearInterval(terminalInterval);
+            terminalInterval = setInterval(() => {
+                const elapsed = Math.floor((Date.now() - startTime) / 1000);
+                logOut.textContent =
+                    `> Job ID: ${jobId}\n` +
+                    `> Payload: ${fileName}\n` +
+                    `> Elapsed time: ${elapsed}s\n` +
+                    `> Status: Waiting on server response from upload.php / merger.py...`;
 
-        if (elapsed >= 25) {
-            badge.innerText = 'LONG RUNNING / CHECK LOGS';
-            adviceBox.classList.remove('hidden');
+                if (elapsed >= 25) {
+                    badge.innerText = 'LONG RUNNING / CHECK LOGS';
+                    adviceBox.classList.remove('hidden');
+                }
+            }, 1000);
         }
-    }, 1000);
-}
 
+        function stopBackgroundProcess() {
+            const jobId = document.getElementById('jobIdInput')?.value || '';
+            const logOut = document.getElementById('terminalLogOutput');
+            const badge = document.getElementById('terminalStateBadge');
+            const stopBtn = document.getElementById('stopProcessBtn');
 
+            if (terminalInterval) {
+                clearInterval(terminalInterval);
+                terminalInterval = null;
+            }
 
+            if (stopBtn) stopBtn.disabled = true;
+            badge.innerText = 'STOPPING...';
+            logOut.textContent += `\n> Sending stop request for [${jobId}]...`;
+
+            const params = new URLSearchParams();
+            params.append('job_id', jobId);
+
+            fetch('stop_process.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: params.toString()
+            })
+            .then(res => res.json())
+            .then(data => {
+                badge.innerText = 'STOPPED';
+                logOut.textContent += `\n> ${data.message || 'Stop signal sent.'} (Temp dirs cleaned: ${data.temp_dirs_cleaned ?? 0})`;
+            })
+            .catch(() => {
+                badge.innerText = 'STOP REQUESTED';
+                logOut.textContent += `\n> Stop request sent to server.`;
+            })
+            .finally(() => {
+                if (stopBtn) stopBtn.disabled = false;
+                const submitBtn = document.getElementById('submitBtn');
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerText = 'Initialize Enterprise Data Merge // Run Job';
+                }
+            });
+        }
+
+        function refreshTerminalView() {
+            window.location.href = 'index.php';
+        }
     </script>
 </body>
 </html>

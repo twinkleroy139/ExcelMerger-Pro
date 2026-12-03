@@ -13,6 +13,32 @@ from previewer import translate_error_message
 from sheet_selector import load_excel_sheets
 
 
+def is_job_stopped(output_path, job_id):
+    base_dir = os.path.dirname(output_path) or '.'
+    project_root = os.path.abspath(os.path.join(base_dir, '..'))
+    candidate_flags = [
+        os.path.join(base_dir, f'stop_{job_id}.flag'),
+        os.path.join(base_dir, 'stop_all.flag'),
+        os.path.join(project_root, 'uploads', f'stop_{job_id}.flag'),
+        os.path.join(project_root, 'uploads', 'stop_all.flag'),
+    ]
+    return any(os.path.exists(p) for p in candidate_flags)
+
+
+def cleanup_stop_flags(output_path, job_id):
+    base_dir = os.path.dirname(output_path) or '.'
+    project_root = os.path.abspath(os.path.join(base_dir, '..'))
+    for p in [
+        os.path.join(base_dir, f'stop_{job_id}.flag'),
+        os.path.join(project_root, 'uploads', f'stop_{job_id}.flag'),
+    ]:
+        try:
+            if os.path.exists(p):
+                os.remove(p)
+        except Exception:
+            pass
+
+
 def build_fix_suggestion(reason_text):
     lower = reason_text.lower()
     if "memory" in lower or "oom" in lower or "killed" in lower:
@@ -34,6 +60,10 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
     diagnostics = []
 
     try:
+        if is_job_stopped(output_path, job_id):
+            print(json.dumps({"status": "stopped", "message": "Job stopped by user request."}))
+            sys.exit(0)
+
         if not zipfile.is_zipfile(zip_path):
             reason = "Uploaded payload is not a valid ZIP archive."
             diagnostics.append({
@@ -46,6 +76,10 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
 
         with zipfile.ZipFile(zip_path, 'r') as zip_ref:
             zip_ref.extractall(extract_dir)
+
+        if is_job_stopped(output_path, job_id):
+            print(json.dumps({"status": "stopped", "message": "Job stopped right after extraction."}))
+            sys.exit(0)
 
         all_files = []
         for root, dirs, files in os.walk(extract_dir):
@@ -69,10 +103,18 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
         key_columns = [k.strip().lower() for k in dedup_keys_raw.split(',') if k.strip()]
 
         for file in all_files:
+            if is_job_stopped(output_path, job_id):
+                print(json.dumps({"status": "stopped", "message": "Job stopped mid-batch by user request."}))
+                sys.exit(0)
+
             base_name = os.path.basename(file)
             try:
                 if strip_styles == '1' and file.lower().endswith(('.xlsx', '.xls')):
                     sanitize_excel_file(file)
+
+                if is_job_stopped(output_path, job_id):
+                    print(json.dumps({"status": "stopped", "message": f"Job stopped while sanitizing {base_name}."}))
+                    sys.exit(0)
 
                 if file.lower().endswith('.csv'):
                     try:
@@ -85,6 +127,10 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
 
                 loaded_any_rows = False
                 for df in dfs_to_process:
+                    if is_job_stopped(output_path, job_id):
+                        print(json.dumps({"status": "stopped", "message": f"Job stopped while reading sheets in {base_name}."}))
+                        sys.exit(0)
+
                     if df.empty:
                         continue
 
@@ -119,6 +165,10 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
                     "fix": build_fix_suggestion(err_str)
                 })
                 continue
+
+        if is_job_stopped(output_path, job_id):
+            print(json.dumps({"status": "stopped", "message": "Job stopped before combining sheets."}))
+            sys.exit(0)
 
         if not file_dataframes:
             msg = "Could not extract valid rows from any file in the archive."
@@ -159,6 +209,8 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
         }
         print(json.dumps(stats))
 
+    except SystemExit:
+        raise
     except Exception as e:
         friendly_msg = translate_error_message(e)
         diagnostics.append({
@@ -169,6 +221,7 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
         print(json.dumps({"status": "error", "message": friendly_msg, "diagnostics": diagnostics}))
         sys.exit(1)
     finally:
+        cleanup_stop_flags(output_path, job_id)
         for root, dirs, files in os.walk(extract_dir, topdown=False):
             for name in files:
                 try:

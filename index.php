@@ -139,15 +139,21 @@ if ($isLoggedIn) {
             const logOut = document.getElementById('terminalLogOutput');
             const badge = document.getElementById('terminalStateBadge');
             const stopBtn = document.getElementById('stopProcessBtn');
+            const submitBtn = document.getElementById('submitBtn');
 
             if (terminalInterval) {
                 clearInterval(terminalInterval);
                 terminalInterval = null;
             }
 
-            if (stopBtn) stopBtn.disabled = true;
-            badge.innerText = 'STOPPING...';
-            logOut.textContent += `\n> Sending stop request for [${jobId}]...`;
+            if (badge) badge.innerText = 'STOPPED (SIGNAL SENT)';
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.innerText = 'Initialize Enterprise Data Merge // Run Job';
+            }
+            if (logOut) {
+                logOut.textContent += `\n> Immediate stop triggered for [${jobId}]...`;
+            }
 
             const params = new URLSearchParams();
             params.append('job_id', jobId);
@@ -155,25 +161,45 @@ if ($isLoggedIn) {
             fetch('stop_process.php', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: params.toString()
+                body: params.toString(),
+                keepalive: true
             })
             .then(res => res.json())
             .then(data => {
-                badge.innerText = 'STOPPED';
-                logOut.textContent += `\n> ${data.message || 'Stop signal sent.'} (Temp dirs cleaned: ${data.temp_dirs_cleaned ?? 0})`;
+                if (logOut) {
+                    logOut.textContent += `\n> ${data.message || 'Stop signal sent.'} (Temp dirs cleaned: ${data.temp_dirs_cleaned ?? 0})`;
+                }
             })
             .catch(() => {
-                badge.innerText = 'STOP REQUESTED';
-                logOut.textContent += `\n> Stop request sent to server.`;
+                if (logOut) {
+                    logOut.textContent += `\n> Stop request sent.`;
+                }
             })
             .finally(() => {
                 if (stopBtn) stopBtn.disabled = false;
-                const submitBtn = document.getElementById('submitBtn');
-                if (submitBtn) {
-                    submitBtn.disabled = false;
-                    submitBtn.innerText = 'Initialize Enterprise Data Merge // Run Job';
-                }
             });
+        }
+
+        function refreshTerminalView() {
+            const jobId = document.getElementById('jobIdInput')?.value || '';
+            if (terminalInterval) {
+                clearInterval(terminalInterval);
+                terminalInterval = null;
+            }
+            if (jobId) {
+                const params = new URLSearchParams();
+                params.append('job_id', jobId);
+                fetch('stop_process.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: params.toString(),
+                    keepalive: true
+                }).finally(() => {
+                    window.location.replace('index.php');
+                });
+                return;
+            }
+            window.location.replace('index.php');
         }
 
         function refreshTerminalView() {

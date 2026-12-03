@@ -4,31 +4,44 @@ require_once __DIR__ . '/includes/auth.php';
 header('Content-Type: application/json');
 
 $jobId = preg_replace('/[^a-zA-Z0-9_-]/', '', $_POST['job_id'] ?? ($_GET['job_id'] ?? ''));
+$safeJob = $jobId !== '' ? $jobId : 'all';
+
+$outputsDir = __DIR__ . '/outputs';
+$uploadsDir = __DIR__ . '/uploads';
+if (!is_dir($outputsDir)) @mkdir($outputsDir, 0755, true);
+if (!is_dir($uploadsDir)) @mkdir($uploadsDir, 0755, true);
+
+// Immediate stop flag picked up by merger.py
+$flagContent = json_encode([
+    'stopped_at' => date('c'),
+    'job_id' => $safeJob
+]);
+@file_put_contents($outputsDir . DIRECTORY_SEPARATOR . "stop_{$safeJob}.flag", $flagContent);
+@file_put_contents($uploadsDir . DIRECTORY_SEPARATOR . "stop_{$safeJob}.flag", $flagContent);
+if ($jobId === '') {
+    @file_put_contents($outputsDir . DIRECTORY_SEPARATOR . "stop_all.flag", $flagContent);
+}
 
 $killedProcesses = 0;
 $cleanedDirs = 0;
 
 if (function_exists('exec')) {
     if (stripos(PHP_OS, 'WIN') === 0) {
-        $cmd = $jobId !== ''
-            ? 'wmic process where "commandline like \'%merger.py%\' and commandline like \'%' . $jobId . '%\'" call terminate 2>NUL'
-            : 'taskkill /F /IM python.exe /FI "WINDOWTITLE eq merger.py*" 2>NUL';
-        exec($cmd, $out, $code);
-        if ($code === 0) {
-            $killedProcesses++;
+        if ($jobId !== '') {
+            $psCmd = 'powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like \'*merger.py*\' -and $_.CommandLine -like \'*' . $jobId . '*\' } | Invoke-CimMethod -MethodName Terminate" >NUL 2>&1';
+            exec($psCmd, $out, $code);
+            if ($code === 0) $killedProcesses++;
         }
     } else {
         $pattern = $jobId !== '' ? "merger.py.*{$jobId}" : "merger.py";
-        exec("pkill -f " . escapeshellarg($pattern) . " 2>/dev/null", $out, $code);
-        if ($code === 0) {
-            $killedProcesses++;
-        }
+        exec("pkill -f " . escapeshellarg($pattern) . " >/dev/null 2>&1", $out, $code);
+        if ($code === 0) $killedProcesses++;
     }
 }
 
 function removeDirRecursive($dir) {
     if (!is_dir($dir)) return false;
-    $items = scandir($dir);
+    $items = @scandir($dir);
     if ($items === false) return false;
     foreach ($items as $item) {
         if ($item === '.' || $item === '..') continue;
@@ -42,9 +55,8 @@ function removeDirRecursive($dir) {
     return @rmdir($dir);
 }
 
-$outputsDir = __DIR__ . '/outputs';
 if (is_dir($outputsDir)) {
-    $entries = scandir($outputsDir);
+    $entries = @scandir($outputsDir);
     if ($entries !== false) {
         foreach ($entries as $entry) {
             if ($entry === '.' || $entry === '..') continue;
@@ -62,8 +74,9 @@ if (is_dir($outputsDir)) {
 
 echo json_encode([
     'status' => 'stopped',
-    'job_id' => $jobId ?: 'all',
+    'job_id' => $safeJob,
+    'stop_flag_written' => true,
     'processes_signaled' => $killedProcesses,
     'temp_dirs_cleaned' => $cleanedDirs,
-    'message' => 'Stop signal sent to background process and temporary extraction folders cleaned.'
+    'message' => 'Immediate stop flag set, background signal sent, and temp folders cleaned.'
 ]);

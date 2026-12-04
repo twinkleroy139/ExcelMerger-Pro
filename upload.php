@@ -2,6 +2,9 @@
 // upload.php
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/security_tokens.php';
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
 set_time_limit(0);
 
 $userId = getCurrentUserId();
@@ -13,6 +16,7 @@ if (!is_dir($outputDir)) @mkdir($outputDir, 0755, true);
 // Endpoint for frontend background job polling
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['poll_job'])) {
     header('Content-Type: application/json');
+    header('Cache-Control: no-store, no-cache, must-revalidate');
     $pollId = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['poll_job']);
     $statusFile = $outputDir . $pollId . '.status';
     $pidFile = $outputDir . $pollId . '.pid';
@@ -42,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['poll_job'])) {
             if (!$alive) {
                 $errPayload = [
                     'status' => 'error',
-                    'message' => 'Background worker exited unexpectedly (check Render logs for OOM/timeout).'
+                    'message' => 'Background worker stopped or exited (likely OOM/restart/stop).'
                 ];
                 @file_put_contents($statusFile, json_encode($errPayload));
                 echo json_encode($errPayload);
@@ -129,11 +133,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['zip_file'])) {
             escapeshellarg($jobId);
 
     if (stripos(PHP_OS, 'WIN') === 0) {
-        $cmd = "start /B \"\" python -u " . escapeshellarg($pythonScript) . " {$args} > " . escapeshellarg($statusFile) . " 2>&1";
+        $cmd = "start /B \"\" python -u " . escapeshellarg($pythonScript) . " {$args} > NUL 2>&1";
         pclose(popen($cmd, "r"));
     } else {
         $pyBin = trim((string)@shell_exec("command -v python3 || command -v python")) ?: 'python3';
-        $cmd = "{$pyBin} -u " . escapeshellarg($pythonScript) . " {$args} > " . escapeshellarg($statusFile) . " 2>&1 & echo $!";
+        $launcher = (trim((string)@shell_exec("command -v setsid")) !== '') ? 'setsid -f' : 'nohup';
+        $cmd = "{$launcher} {$pyBin} -u " . escapeshellarg($pythonScript) . " {$args} </dev/null >/dev/null 2>&1 & echo $!";
         $pidStr = trim((string)@shell_exec($cmd));
         if (ctype_digit($pidStr)) {
             @file_put_contents($pidFile, $pidStr);

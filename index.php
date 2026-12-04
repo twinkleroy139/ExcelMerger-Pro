@@ -197,7 +197,10 @@ if ($isLoggedIn) {
                 terminalPollTimer = null;
             }
 
-            if (badge) badge.innerText = 'STOPPED';
+            if (badge) {
+                badge.classList.remove('animate-pulse');
+                badge.innerText = 'STOPPED';
+            }
             if (submitBtn) {
                 submitBtn.disabled = false;
                 submitBtn.innerText = 'Initialize Enterprise Data Merge // Run Job';
@@ -230,22 +233,17 @@ if ($isLoggedIn) {
                 clearInterval(terminalPollTimer);
                 terminalPollTimer = null;
             }
-            if (!jobId) {
-                window.location.replace('index.php');
-                return;
+            if (jobId) {
+                const params = new URLSearchParams();
+                params.append('job_id', jobId);
+                fetch('stop_process.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: params.toString(),
+                    keepalive: true
+                }).catch(() => {});
             }
-            const params = new URLSearchParams();
-            params.append('job_id', jobId);
-            fetch('stop_process.php', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: params.toString(),
-                keepalive: true
-            })
-            .catch(() => {})
-            .finally(() => {
-                window.location.replace('index.php');
-            });
+            window.location.replace('index.php');
         }
     </script>
 </body>

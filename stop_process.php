@@ -1,7 +1,11 @@
 <?php
 // stop_process.php
 require_once __DIR__ . '/includes/auth.php';
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
 header('Content-Type: application/json');
+header('Cache-Control: no-store, no-cache, must-revalidate');
 
 $jobId = preg_replace('/[^a-zA-Z0-9_-]/', '', $_POST['job_id'] ?? ($_GET['job_id'] ?? ''));
 $safeJob = $jobId !== '' ? $jobId : 'all';
@@ -38,12 +42,11 @@ if ($jobId !== '') {
                 $processKilled = ($code === 0);
             } else {
                 if (function_exists('posix_kill')) {
-                    @posix_kill($pid, SIGTERM);
-                    usleep(100000);
+                    @posix_kill(-$pid, SIGKILL);
                     $processKilled = @posix_kill($pid, SIGKILL);
                 }
                 if (!$processKilled && function_exists('exec')) {
-                    exec("pkill -9 -P {$pid} >/dev/null 2>&1; kill -9 {$pid} >/dev/null 2>&1", $out, $code);
+                    exec("pkill -9 -P {$pid} >/dev/null 2>&1; kill -9 -{$pid} >/dev/null 2>&1 || kill -9 {$pid} >/dev/null 2>&1", $out, $code);
                     $processKilled = ($code === 0);
                 }
             }

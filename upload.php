@@ -15,16 +15,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['poll_job'])) {
     header('Content-Type: application/json');
     $pollId = preg_replace('/[^a-zA-Z0-9_-]/', '', $_GET['poll_job']);
     $statusFile = $outputDir . $pollId . '.status';
-    
+    $pidFile = $outputDir . $pollId . '.pid';
+
     if (!is_file($statusFile)) {
         echo json_encode(['status' => 'running', 'message' => 'Worker starting...']);
         exit;
     }
-    
+
     $raw = trim((string)@file_get_contents($statusFile));
     $decoded = json_decode($raw, true);
-    
+
     if (is_array($decoded) && isset($decoded['status'])) {
+        if ($decoded['status'] === 'running' && is_file($pidFile)) {
+            $pid = (int)trim((string)@file_get_contents($pidFile));
+            $alive = false;
+            if ($pid > 0) {
+                if (function_exists('posix_kill')) {
+                    $alive = @posix_kill($pid, 0);
+                } elseif (stripos(PHP_OS, 'WIN') !== 0 && function_exists('exec')) {
+                    exec("kill -0 {$pid} >/dev/null 2>&1", $o, $c);
+                    $alive = ($c === 0);
+                } else {
+                    $alive = true;
+                }
+            }
+            if (!$alive) {
+                $errPayload = [
+                    'status' => 'error',
+                    'message' => 'Background worker exited unexpectedly (check Render logs for OOM/timeout).'
+                ];
+                @file_put_contents($statusFile, json_encode($errPayload));
+                echo json_encode($errPayload);
+                exit;
+            }
+        }
+
         if ($decoded['status'] === 'success' && !empty($decoded['output_file'])) {
             $outFile = $decoded['output_file'];
             if ($userId) {
@@ -51,7 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['poll_job'])) {
         echo json_encode($decoded);
         exit;
     }
-    
+
     echo json_encode(['status' => 'running', 'message' => 'Processing in background...']);
     exit;
 }
@@ -104,11 +129,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['zip_file'])) {
             escapeshellarg($jobId);
 
     if (stripos(PHP_OS, 'WIN') === 0) {
-        $cmd = "start /B \"\" python " . escapeshellarg($pythonScript) . " {$args} > " . escapeshellarg($statusFile) . " 2>&1";
+        $cmd = "start /B \"\" python -u " . escapeshellarg($pythonScript) . " {$args} > " . escapeshellarg($statusFile) . " 2>&1";
         pclose(popen($cmd, "r"));
     } else {
         $pyBin = trim((string)@shell_exec("command -v python3 || command -v python")) ?: 'python3';
-        $cmd = "{$pyBin} " . escapeshellarg($pythonScript) . " {$args} > " . escapeshellarg($statusFile) . " 2>&1 & echo $!";
+        $cmd = "{$pyBin} -u " . escapeshellarg($pythonScript) . " {$args} > " . escapeshellarg($statusFile) . " 2>&1 & echo $!";
         $pidStr = trim((string)@shell_exec($cmd));
         if (ctype_digit($pidStr)) {
             @file_put_contents($pidFile, $pidStr);

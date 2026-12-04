@@ -11,20 +11,22 @@ $uploadsDir = __DIR__ . '/uploads';
 if (!is_dir($outputsDir)) @mkdir($outputsDir, 0755, true);
 if (!is_dir($uploadsDir)) @mkdir($uploadsDir, 0755, true);
 
-// 1. Write immediate stop flags
-$flagPayload = json_encode([
+$stopPayload = json_encode([
     'status' => 'stopped',
     'stopped_at' => date('c'),
-    'job_id' => $safeJob
+    'job_id' => $safeJob,
+    'message' => 'Job stopped by user request.'
 ]);
-@file_put_contents($outputsDir . DIRECTORY_SEPARATOR . "stop_{$safeJob}.flag", $flagPayload);
-@file_put_contents($uploadsDir . DIRECTORY_SEPARATOR . "stop_{$safeJob}.flag", $flagPayload);
-@file_put_contents($outputsDir . DIRECTORY_SEPARATOR . "{$safeJob}.status", $flagPayload);
+
+@file_put_contents($outputsDir . DIRECTORY_SEPARATOR . "stop_{$safeJob}.flag", $stopPayload);
+@file_put_contents($uploadsDir . DIRECTORY_SEPARATOR . "stop_{$safeJob}.flag", $stopPayload);
+if ($jobId !== '') {
+    @file_put_contents($outputsDir . DIRECTORY_SEPARATOR . "{$jobId}.status", $stopPayload);
+}
 
 $killedPid = null;
 $processKilled = false;
 
-// 2. Kill tracked PID immediately
 if ($jobId !== '') {
     $pidFile = $outputsDir . DIRECTORY_SEPARATOR . "{$jobId}.pid";
     if (is_file($pidFile)) {
@@ -41,7 +43,7 @@ if ($jobId !== '') {
                     $processKilled = @posix_kill($pid, SIGKILL);
                 }
                 if (!$processKilled && function_exists('exec')) {
-                    exec("kill -9 -{$pid} >/dev/null 2>&1 || kill -9 {$pid} >/dev/null 2>&1", $out, $code);
+                    exec("pkill -9 -P {$pid} >/dev/null 2>&1; kill -9 {$pid} >/dev/null 2>&1", $out, $code);
                     $processKilled = ($code === 0);
                 }
             }
@@ -50,7 +52,6 @@ if ($jobId !== '') {
     }
 }
 
-// Fallback process kill by pattern match
 if (!$processKilled && function_exists('exec')) {
     if (stripos(PHP_OS, 'WIN') === 0) {
         if ($jobId !== '') {
@@ -81,7 +82,6 @@ function removeDirNow($dir) {
     return @rmdir($dir);
 }
 
-// 3. Purge temporary extraction directories
 $cleanedDirs = 0;
 if (is_dir($outputsDir)) {
     $entries = @scandir($outputsDir);

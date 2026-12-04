@@ -91,6 +91,16 @@ $currentJobId = 'job_' . time() . '_' . bin2hex(random_bytes(3));
                     </select>
                 </div>
 
+                <div>
+                    <label class="block text-gray-400 mb-1">Row Filter Column (Optional)</label>
+                    <input type="text" name="filter_column" placeholder="e.g., city, state, status" class="w-full bg-gray-800 border border-cyan-500/30 rounded p-2 text-cyan-300 focus:outline-none focus:border-cyan-400">
+                </div>
+
+                <div>
+                    <label class="block text-gray-400 mb-1">Row Filter Value Contains (Optional)</label>
+                    <input type="text" name="filter_value" placeholder="e.g., Dallas, Active" class="w-full bg-gray-800 border border-cyan-500/30 rounded p-2 text-cyan-300 focus:outline-none focus:border-cyan-400">
+                </div>
+
                 <div id="dedupKeysContainer" class="hidden col-span-2">
                     <label class="block text-gray-400 mb-1">Target Header Column(s) for Duplication</label>
                     <input type="text" name="dedup_keys" placeholder="Enter header names separated by comma (e.g., email, id, sku)" class="w-full bg-gray-800 border border-cyan-500/30 rounded p-2 text-cyan-300 focus:outline-none focus:border-cyan-400">

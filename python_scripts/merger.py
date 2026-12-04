@@ -63,14 +63,14 @@ def cleanup_stop_flags(output_path, job_id):
 def build_fix_suggestion(reason_text):
     lower = reason_text.lower()
     if "memory" in lower or "oom" in lower or "killed" in lower:
-        return "Split the ZIP into smaller batches, convert heavy .xlsx sheets to .csv, or export as .csv/.parquet."
+        return "Split the ZIP into smaller batches, export as .csv instead of .xlsx, or apply a row filter."
     if "zip" in lower or "badzipfile" in lower:
         return "Re-compress the files into a valid standard .zip archive and re-upload."
     if "openpyxl" in lower or "xlrd" in lower or "excel" in lower or "xml" in lower:
-        return "Open and re-save the spreadsheet or turn off style sanitization for that file if formatting is corrupted."
+        return "Open and re-save the spreadsheet or disable style sanitization for that file."
     if "codec" in lower or "decode" in lower or "encoding" in lower:
         return "Save the CSV file in UTF-8 encoding and try again."
-    return "Inspect the file headers/rows, test merging that file on its own, or split the batch."
+    return "Inspect the file headers/rows, test merging a single file first, or export as .csv."
 
 
 def stop_now(output_path, job_id, reason="Job stopped by user request."):
@@ -78,9 +78,28 @@ def stop_now(output_path, job_id, reason="Job stopped by user request."):
     sys.exit(0)
 
 
+def apply_row_filter(df, filter_col='', filter_val=''):
+    col_clean = (filter_col or '').strip().lower()
+    val_clean = (filter_val or '').strip().lower()
+    if not col_clean or not val_clean or df.empty:
+        return df
+
+    matched_col = None
+    for c in df.columns:
+        if str(c).strip().lower() == col_clean:
+            matched_col = c
+            break
+
+    if matched_col is None:
+        return df.iloc[0:0]
+
+    mask = df[matched_col].fillna('').astype(str).str.lower().str.contains(val_clean, regex=False)
+    return df[mask]
+
+
 def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-row',
                     dedup_keys_raw='', keep_option='first', strip_styles='0',
-                    sheet_mode='first', job_id='default'):
+                    sheet_mode='first', job_id='default', filter_col='', filter_val=''):
     extract_dir = os.path.join(os.path.dirname(output_path), f'extracted_files_{job_id}')
     os.makedirs(extract_dir, exist_ok=True)
     diagnostics = []
@@ -104,6 +123,12 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
         with zipfile.ZipFile(zip_path, 'r') as zip_ref:
             zip_ref.extractall(extract_dir)
 
+        try:
+            if os.path.exists(zip_path):
+                os.remove(zip_path)
+        except Exception:
+            pass
+
         if is_job_stopped(output_path, job_id):
             stop_now(output_path, job_id, "Job stopped right after extraction.")
 
@@ -124,8 +149,7 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
             sys.exit(1)
 
         total_input_rows = 0
-        file_dataframes = []
-        master_columns = []
+        master_df = None
         key_columns = [k.strip().lower() for k in dedup_keys_raw.split(',') if k.strip()]
 
         for idx, file in enumerate(all_files, start=1):
@@ -138,7 +162,7 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
                 "message": f"Processing file {idx}/{len(all_files)}: {base_name}"
             })
             try:
-                if strip_styles == '1' and file.lower().endswith(('.xlsx', '.xls')):
+                if strip_styles == '1' and file.lower().endswith('.xlsx'):
                     sanitize_excel_file(file)
 
                 if is_job_stopped(output_path, job_id):
@@ -146,9 +170,9 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
 
                 if file.lower().endswith('.csv'):
                     try:
-                        df = pd.read_csv(file, encoding='utf-8')
+                        df = pd.read_csv(file, encoding='utf-8', low_memory=False)
                     except UnicodeDecodeError:
-                        df = pd.read_csv(file, encoding='latin1')
+                        df = pd.read_csv(file, encoding='latin1', low_memory=False)
                     dfs_to_process = [df] if not df.empty else []
                 else:
                     dfs_to_process = load_excel_sheets(file, mode=sheet_mode)
@@ -169,11 +193,12 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
                     if len(df) > 0:
                         loaded_any_rows = True
                         total_input_rows += len(df)
-                        file_dataframes.append(df)
-
-                        for col in df.columns:
-                            if col not in master_columns:
-                                master_columns.append(col)
+                        df = apply_row_filter(df, filter_col=filter_col, filter_val=filter_val)
+                        if len(df) > 0:
+                            if master_df is None:
+                                master_df = df
+                            else:
+                                master_df = pd.concat([master_df, df], ignore_index=True)
 
                 if not loaded_any_rows:
                     diagnostics.append({
@@ -194,22 +219,14 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
                 continue
 
         if is_job_stopped(output_path, job_id):
-            stop_now(output_path, job_id, "Job stopped before combining sheets.")
+            stop_now(output_path, job_id, "Job stopped before combining/exporting.")
 
-        if not file_dataframes:
-            msg = "Could not extract valid rows from any file in the archive."
+        if master_df is None or master_df.empty:
+            msg = "No matching rows remained after loading and filtering files in the archive."
             write_status(output_path, job_id, {"status": "error", "message": msg, "diagnostics": diagnostics})
             sys.exit(1)
 
-        write_status(output_path, job_id, {"status": "running", "message": "Combining, deduplicating, and exporting master file..."})
-
-        aligned_dfs = [df.reindex(columns=master_columns) for df in file_dataframes]
-        del file_dataframes
-        gc.collect()
-
-        master_df = pd.concat(aligned_dfs, ignore_index=True)
-        del aligned_dfs
-        gc.collect()
+        write_status(output_path, job_id, {"status": "running", "message": "Deduplicating and exporting master file..."})
 
         master_df = apply_deduplication(
             master_df,
@@ -219,6 +236,7 @@ def merge_excel_zip(zip_path, output_path, export_fmt='xlsx', dedup_mode='full-r
         )
 
         master_df.dropna(how='all', inplace=True)
+        gc.collect()
 
         if is_job_stopped(output_path, job_id):
             stop_now(output_path, job_id, "Job stopped before exporting output file.")
@@ -287,5 +305,7 @@ if __name__ == '__main__':
         keep_option=sys.argv[6] if len(sys.argv) > 6 else 'first',
         strip_styles=sys.argv[7] if len(sys.argv) > 7 else '0',
         sheet_mode=sys.argv[8] if len(sys.argv) > 8 else 'first',
-        job_id=sys.argv[9] if len(sys.argv) > 9 else 'default'
+        job_id=sys.argv[9] if len(sys.argv) > 9 else 'default',
+        filter_col=sys.argv[10] if len(sys.argv) > 10 else '',
+        filter_val=sys.argv[11] if len(sys.argv) > 11 else ''
     )

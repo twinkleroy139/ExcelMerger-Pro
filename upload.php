@@ -121,6 +121,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['zip_file'])) {
     $dedupKeys    = $_POST['dedup_keys'] ?? '';
     $keepOption   = $_POST['keep_option'] ?? 'first';
     $stripStyles  = isset($_POST['strip_styles']) ? '1' : '0';
+    $filterCol    = $_POST['filter_column'] ?? '';
+    $filterVal    = $_POST['filter_value'] ?? '';
 
     $args = escapeshellarg($zipPath) . " " .
             escapeshellarg($outputPath) . " " .
@@ -130,7 +132,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['zip_file'])) {
             escapeshellarg($keepOption) . " " .
             escapeshellarg($stripStyles) . " " .
             escapeshellarg($sheetMode) . " " .
-            escapeshellarg($jobId);
+            escapeshellarg($jobId) . " " .
+            escapeshellarg($filterCol) . " " .
+            escapeshellarg($filterVal);
 
     if (stripos(PHP_OS, 'WIN') === 0) {
         $cmd = "start /B \"\" python -u " . escapeshellarg($pythonScript) . " {$args} > NUL 2>&1";
